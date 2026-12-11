@@ -256,6 +256,68 @@ class RCMHax(EPHax):
         # about to DMA into the higher one, so we have less to copy during our attack.
         self.switch_to_highbuf()
 
+    def create_classic_rcm_message(self, current_dir, intermezzo_path, payload_path,
+                                   payload_start_addr, stack_spray_start, stack_spray_end):
+        """
+        Creates an RCM message using the classic fusee gelée layout, where the
+        stack spray lives inside the payload and the checked-in intermezzo stub
+        reassembles the payload around it.
+
+        This is the layout used by the original launcher and is required for
+        payloads larger than the DMA buffer (for example hekate on T210).
+        """
+######## RCM HEADER ############################################################
+        rcm_payload_length = (self.IRAM_END - self.RCM_PAYLOAD_ADDR) + self.RCM_HEADER_SIZE - 16
+        rcm_header = rcm_payload_length.to_bytes(4, byteorder='little')
+        rcm_header += b'\0' * (self.RCM_HEADER_SIZE - len(rcm_header))
+
+        with open(payload_path, "rb") as f:
+            payload = f.read()
+        with open(intermezzo_path, "rb") as f:
+            intermezzo = f.read()
+
+        if payload_start_addr < (self.RCM_PAYLOAD_ADDR + len(intermezzo)):
+            print("Intermezzo is too large for the requested payload start address!")
+            exit(1)
+
+        payload_part1_size = stack_spray_start - payload_start_addr
+        if payload_part1_size <= 0 or (payload_part1_size % 4) != 0:
+            print("Invalid stack spray layout!")
+            exit(1)
+
+        # Place intermezzo at the start of the RCM payload, then pad until the
+        # user payload load address.
+        rcm_payload = intermezzo
+        rcm_payload += b'\0' * (payload_start_addr - (self.RCM_PAYLOAD_ADDR + len(intermezzo)))
+
+        # The intermezzo stub always relocates a fixed-size first part.
+        rcm_payload += payload[:payload_part1_size].ljust(payload_part1_size, b'\0')
+
+        # Insert the stack spray, followed by the rest of the payload.
+        repeat_count = (stack_spray_end - stack_spray_start) // 4
+        rcm_payload += self.RCM_PAYLOAD_ADDR.to_bytes(4, byteorder='little') * repeat_count
+        rcm_payload += payload[payload_part1_size:]
+
+        # Pad to a full USB transfer so the RCM loop doesn't see a short packet.
+        padding_size = (-(len(rcm_header) + len(rcm_payload))) % self.USB_XFER_MAX
+        rcm_payload += b'\0' * padding_size
+
+        if (len(rcm_header) + len(rcm_payload)) > rcm_payload_length:
+            print("Payload too large :(")
+            exit(1)
+
+        rcm_message = rcm_header + rcm_payload
+
+        if self.debug:
+            with open(os.path.join(current_dir, "rcm_message.bin"), "wb") as f_rcm_message:
+                f_rcm_message.write(rcm_message)
+            with open(os.path.join(current_dir, "rcm_header.bin"), "wb") as f_rcm_header:
+                f_rcm_header.write(rcm_header)
+            with open(os.path.join(current_dir, "rcm_payload.bin"), "wb") as f_rcm_payload:
+                f_rcm_payload.write(rcm_payload)
+
+        return rcm_message
+
     def create_rcm_message(self, current_dir, intermezzo_path, payload_path):
         """ Creates the RCM message containing the payload and stack overwrite"""
 ######## RCM HEADER ############################################################

